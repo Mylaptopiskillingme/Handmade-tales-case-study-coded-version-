@@ -29,7 +29,11 @@
           if (entry.isIntersecting) {
             const id = entry.target.id;
             tocLinks.forEach((link) => {
-              link.classList.toggle('is-active', link.dataset.section === id);
+              const active = link.dataset.section === id;
+              link.classList.toggle('is-active', active);
+              if (active && window.innerWidth <= 1023) {
+                link.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+              }
             });
           }
         });
