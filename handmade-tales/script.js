@@ -9,10 +9,34 @@
 
   /* 1. Scroll Progress Bar & Sticky Chapter Scroll-Spy */
   const progressBar = document.getElementById('scroll-progress');
+  const tocList = document.getElementById('toc-list');
   const tocLinks = Array.from(document.querySelectorAll('.toc-link'));
   const sections = tocLinks
     .map((link) => document.getElementById(link.dataset.section))
     .filter(Boolean);
+
+  let isTouchingToc = false;
+  let tocScrollRaf = null;
+
+  if (tocList) {
+    tocList.addEventListener('touchstart', () => { isTouchingToc = true; }, { passive: true });
+    tocList.addEventListener('touchend', () => {
+      setTimeout(() => { isTouchingToc = false; }, 250);
+    }, { passive: true });
+    tocList.addEventListener('touchcancel', () => { isTouchingToc = false; }, { passive: true });
+  }
+
+  function centerActiveTocPill(activeLink) {
+    if (!tocList || !activeLink || window.innerWidth > 1023 || isTouchingToc) return;
+    if (tocScrollRaf) cancelAnimationFrame(tocScrollRaf);
+    tocScrollRaf = requestAnimationFrame(() => {
+      const targetLeft =
+        activeLink.offsetLeft - tocList.clientWidth / 2 + activeLink.offsetWidth / 2;
+      const maxScroll = Math.max(0, tocList.scrollWidth - tocList.clientWidth);
+      const clamped = Math.min(maxScroll, Math.max(0, targetLeft));
+      tocList.scrollTo({ left: clamped, behavior: 'smooth' });
+    });
+  }
 
   function updateScrollProgress() {
     if (!progressBar) return;
@@ -31,9 +55,7 @@
             tocLinks.forEach((link) => {
               const active = link.dataset.section === id;
               link.classList.toggle('is-active', active);
-              if (active && window.innerWidth <= 1023) {
-                link.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-              }
+              if (active) centerActiveTocPill(link);
             });
           }
         });
@@ -79,19 +101,35 @@
     const pins = Array.from(panel.querySelectorAll('.audit-pin'));
 
     function activate(targetId) {
-      items.forEach((el) => el.classList.toggle('is-active', el.dataset.pinTarget === targetId));
-      pins.forEach((pin) => pin.classList.toggle('is-active', pin.dataset.pin === targetId));
+      items.forEach((el) => {
+        const active = el.dataset.pinTarget === targetId;
+        el.classList.toggle('is-active', active);
+        el.setAttribute('aria-pressed', String(active));
+      });
+      pins.forEach((pin) => {
+        const active = pin.dataset.pin === targetId;
+        pin.classList.toggle('is-active', active);
+        pin.setAttribute('aria-pressed', String(active));
+      });
     }
 
     items.forEach((item) => {
       const id = item.dataset.pinTarget;
+      item.setAttribute('aria-pressed', String(item.classList.contains('is-active')));
       item.addEventListener('mouseenter', () => activate(id));
       item.addEventListener('click', () => activate(id));
       item.addEventListener('focus', () => activate(id));
+      item.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate(id);
+        }
+      });
     });
 
     pins.forEach((pin) => {
       const id = pin.dataset.pin;
+      pin.setAttribute('aria-pressed', String(pin.classList.contains('is-active')));
       pin.addEventListener('mouseenter', () => activate(id));
       pin.addEventListener('click', () => activate(id));
     });
@@ -132,7 +170,16 @@
       divider.style.left = `${pct}%`;
     }
 
+    function setDragging(active) {
+      slider.classList.toggle('is-dragging', active);
+    }
+
     range.addEventListener('input', (e) => sync(e.target.value));
+    range.addEventListener('change', (e) => sync(e.target.value));
+    range.addEventListener('pointerdown', () => setDragging(true));
+    range.addEventListener('pointerup', () => setDragging(false));
+    range.addEventListener('pointercancel', () => setDragging(false));
+    range.addEventListener('blur', () => setDragging(false));
     sync(range.value);
   });
 
@@ -181,6 +228,31 @@
   lightbox?.addEventListener('click', (e) => {
     if (e.target === lightbox) closeLightbox();
   });
+
+  // Touch swipe navigation on mobile lightboxes
+  let lbTouchStartX = 0;
+  let lbTouchStartY = 0;
+  lightbox?.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) return;
+      lbTouchStartX = e.touches[0].clientX;
+      lbTouchStartY = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+  lightbox?.addEventListener(
+    'touchend',
+    (e) => {
+      if (!e.changedTouches.length || lightbox.hidden) return;
+      const dx = e.changedTouches[0].clientX - lbTouchStartX;
+      const dy = e.changedTouches[0].clientY - lbTouchStartY;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        renderLightbox(dx > 0 ? currentIndex - 1 : currentIndex + 1);
+      }
+    },
+    { passive: true }
+  );
 
   document.addEventListener('keydown', (e) => {
     if (!lightbox || lightbox.hidden) return;
